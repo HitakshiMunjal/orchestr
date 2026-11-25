@@ -3,6 +3,7 @@ const { verifyToken, requireRole } = require("../middleware/authMiddleware");
 const { signup, login, me } = require("../controllers/authController");
 const {
   listResources,
+  listEquipmentAvailability,
   createResource,
   updateResource,
   listUsers,
@@ -40,6 +41,12 @@ router.get(
   verifyToken,
   requireRole("organizer", "incharge", "osa_dean", "admin"),
   listResources
+);
+router.get(
+  "/resources/availability",
+  verifyToken,
+  requireRole("organizer", "incharge", "osa_dean", "admin"),
+  listEquipmentAvailability
 );
 router.post("/resources", verifyToken, requireRole("admin"), createResource);
 router.patch("/resources/:id", verifyToken, requireRole("admin"), updateResource);

@@ -2,14 +2,18 @@ const { EventBooking, ACTIVE_HOLD_STATUSES } = require("../models/EventBooking")
 const Resource = require("../models/Resource");
 const Registration = require("../models/Registration");
 const User = require("../models/User");
-const { checkResourceConflicts } = require("../services/conflictService");
+const {
+  checkResourceConflicts,
+  normalizeEquipmentRequests,
+} = require("../services/conflictService");
 const auditBus = require("../services/auditBus");
 const { runInTransaction } = require("../config/transactions");
 const { httpError } = require("../utils/httpError");
 
 const BOOKING_POPULATE = [
   { path: "venueId", select: "name capacity building inchargeId" },
-  { path: "equipmentIds", select: "name type" },
+  { path: "equipmentIds", select: "name type capacity building" },
+  { path: "equipmentRequests.resourceId", select: "name type capacity building" },
   { path: "organizerId", select: "name email" },
   { path: "inchargeApproval.approvedBy", select: "name" },
   { path: "deanApproval.approvedBy", select: "name" },
@@ -24,6 +28,7 @@ async function createEventBooking(req, res, next) {
       description,
       venueId,
       equipmentIds = [],
+      equipmentRequests = [],
       startTime,
       endTime,
       requestedSeats,
@@ -67,32 +72,67 @@ async function createEventBooking(req, res, next) {
         );
       }
 
-      if (equipmentIds.length > 0) {
-        const found = await Resource.countDocuments({
-          _id: { $in: equipmentIds },
+      const normalizedEquipment = normalizeEquipmentRequests({
+        equipmentRequests,
+        equipmentIds,
+      });
+
+      for (const item of normalizedEquipment) {
+        if (!Number.isInteger(item.quantity) || item.quantity < 1) {
+          throw httpError(400, "Equipment quantity must be a positive whole number");
+        }
+      }
+
+      if (normalizedEquipment.length > 0) {
+        const reqIds = normalizedEquipment.map((item) => item.resourceId);
+        const foundEquipment = await Resource.find({
+          _id: { $in: reqIds },
           type: "equipment",
           isActive: true,
-        }).session(session);
-        if (found !== equipmentIds.length) {
+        })
+          .select("name capacity")
+          .session(session)
+          .lean();
+
+        if (foundEquipment.length !== reqIds.length) {
           throw httpError(400, "One or more selected equipment items are invalid or inactive");
+        }
+
+        const equipmentById = new Map(foundEquipment.map((eq) => [String(eq._id), eq]));
+        for (const item of normalizedEquipment) {
+          const eq = equipmentById.get(item.resourceId);
+          if (item.quantity > eq.capacity) {
+            throw httpError(
+              400,
+              `Requested quantity (${item.quantity}) for "${eq.name}" exceeds total stock (${eq.capacity})`
+            );
+          }
         }
       }
 
       // Provisional Hold Conflict Check across PENDING_INCHARGE, PENDING_OSA_DEAN, APPROVED_OPEN
       const conflict = await checkResourceConflicts({
         venueId,
-        equipmentIds,
+        equipmentRequests: normalizedEquipment,
         startTime: start,
         bufferEndTime: bufferEnd,
         session,
       });
 
       if (conflict) {
-        throw httpError(
-          409,
-          `Time-slot conflict with "${conflict.title}" (${conflict.clubName}) holding status [${conflict.status}]`,
-          { conflictingBookingId: conflict._id }
-        );
+        throw httpError(409, conflict.message, {
+          conflictType: conflict.type,
+          conflictingBookingId: conflict.conflictingBookingId,
+          ...(conflict.type === "equipment"
+            ? {
+                resourceId: conflict.resourceId,
+                resourceName: conflict.resourceName,
+                available: conflict.available,
+                capacity: conflict.capacity,
+                requestedQuantity: conflict.requestedQuantity,
+              }
+            : {}),
+        });
       }
 
       const [created] = await EventBooking.create(
@@ -103,7 +143,8 @@ async function createEventBooking(req, res, next) {
             description,
             organizerId: req.user._id,
             venueId,
-            equipmentIds,
+            equipmentIds: normalizedEquipment.map((item) => item.resourceId),
+            equipmentRequests: normalizedEquipment,
             startTime: start,
             endTime: end,
             bufferMinutes: buffer,
@@ -125,7 +166,13 @@ async function createEventBooking(req, res, next) {
       targetId: booking._id,
       previousStatus: null,
       newStatus: "PENDING_INCHARGE",
-      metadata: { venueId, requestedSeats: seats, startTime: start, bufferEndTime: bufferEnd },
+      metadata: {
+        venueId,
+        requestedSeats: seats,
+        equipmentRequests: booking.equipmentRequests,
+        startTime: start,
+        bufferEndTime: bufferEnd,
+      },
     });
 
     return res.status(201).json({ booking });

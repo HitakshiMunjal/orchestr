@@ -101,6 +101,9 @@ async function seed() {
       organizerId: users.organizer._id,
       venueId: resources["Seminar Hall B"]._id,
       equipmentIds: [resources["Wireless Mic Set"]._id],
+      equipmentRequests: [
+        { resourceId: resources["Wireless Mic Set"]._id, quantity: 2 },
+      ],
       startTime: start,
       endTime: end,
       bufferMinutes: 15,

@@ -44,6 +44,22 @@ const eventBookingSchema = new mongoose.Schema(
         ref: "Resource",
       },
     ],
+    equipmentRequests: [
+      {
+        _id: false,
+        resourceId: {
+          type: mongoose.Schema.Types.ObjectId,
+          ref: "Resource",
+          required: true,
+        },
+        quantity: {
+          type: Number,
+          required: true,
+          min: 1,
+          default: 1,
+        },
+      },
+    ],
     startTime: {
       type: Date,
       required: true,
@@ -114,6 +130,7 @@ eventBookingSchema.pre("validate", function (next) {
 // Compound index for interval overlap conflict queries
 eventBookingSchema.index({ venueId: 1, status: 1, startTime: 1, bufferEndTime: 1 });
 eventBookingSchema.index({ equipmentIds: 1, status: 1, startTime: 1, bufferEndTime: 1 });
+eventBookingSchema.index({ "equipmentRequests.resourceId": 1, status: 1, startTime: 1, bufferEndTime: 1 });
 
 const EventBooking = mongoose.model("EventBooking", eventBookingSchema);
 

@@ -50,3 +50,38 @@ export function firstName(name = "") {
 export function idOf(ref) {
   return ref && typeof ref === "object" ? ref._id : ref;
 }
+
+/**
+ * Extracts normalized `[{ _id, name, quantity }]` from a booking.
+ * Supports quantity-aware `equipmentRequests` and legacy `equipmentIds`.
+ */
+export function getBookingEquipment(booking) {
+  if (!booking) return [];
+  if (Array.isArray(booking.equipmentRequests) && booking.equipmentRequests.length > 0) {
+    return booking.equipmentRequests
+      .map((item) => {
+        const res = item.resourceId;
+        const name = typeof res === "object" && res?.name ? res.name : "Equipment";
+        return {
+          _id: idOf(res),
+          name,
+          quantity: Number(item.quantity) || 1,
+        };
+      })
+      .filter((item) => item.quantity > 0);
+  }
+  if (Array.isArray(booking.equipmentIds) && booking.equipmentIds.length > 0) {
+    return booking.equipmentIds.map((eq) => ({
+      _id: idOf(eq),
+      name: typeof eq === "object" && eq?.name ? eq.name : "Equipment",
+      quantity: 1,
+    }));
+  }
+  return [];
+}
+
+export function fmtEquipmentList(booking, emptyLabel = "None") {
+  const items = getBookingEquipment(booking);
+  if (items.length === 0) return emptyLabel;
+  return items.map((item) => `${item.name} × ${item.quantity}`).join(", ");
+}

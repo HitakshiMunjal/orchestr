@@ -2,28 +2,24 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   CalendarPlus,
-  Building2,
-  Cpu,
   Clock,
-  Users,
   ShieldAlert,
-  Sparkles,
-  ArrowRight,
-  Info,
+  Minus,
+  Plus,
 } from "lucide-react";
-import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
 import api, { errMsg } from "../../api/client";
 import { PageHeader, Spinner } from "../../components/ui";
 import { toLocalInput, fmtDateTime } from "../../utils/format";
 
 export default function NewBooking() {
-  const { user } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
 
   const [venues, setVenues] = useState([]);
   const [equipment, setEquipment] = useState([]);
+  const [availabilityMap, setAvailabilityMap] = useState({});
+  const [loadingAvailability, setLoadingAvailability] = useState(false);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [conflictError, setConflictError] = useState(null);
@@ -39,7 +35,7 @@ export default function NewBooking() {
     clubName: "Developer Student Club",
     description: "",
     venueId: "",
-    equipmentIds: [],
+    equipmentQuantities: {},
     startTime: toLocalInput(defaultStart),
     endTime: toLocalInput(defaultEnd),
     requestedSeats: 50,
@@ -73,26 +69,76 @@ export default function NewBooking() {
     loadResources();
   }, []);
 
-  const selectedVenue = venues.find((v) => v._id === form.venueId);
-
   // Live buffer computation
   const startDate = new Date(form.startTime);
   const endDate = new Date(form.endTime);
+  const validRange =
+    !Number.isNaN(startDate.getTime()) &&
+    !Number.isNaN(endDate.getTime()) &&
+    endDate > startDate;
   const bufferEndDate = !Number.isNaN(endDate.getTime())
     ? new Date(endDate.getTime() + form.bufferMinutes * 60 * 1000)
     : null;
 
-  function handleEquipmentToggle(eqId) {
+  // Fetch live slot-specific equipment availability whenever the time window changes
+  useEffect(() => {
+    if (!validRange) {
+      setAvailabilityMap({});
+      return;
+    }
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        setLoadingAvailability(true);
+        const res = await api.get("/resources/availability", {
+          params: {
+            startTime: startDate.toISOString(),
+            endTime: endDate.toISOString(),
+            bufferMinutes: form.bufferMinutes,
+          },
+        });
+        if (cancelled) return;
+        const map = {};
+        for (const item of res.data.availability || []) {
+          map[item.resourceId] = item;
+        }
+        setAvailabilityMap(map);
+      } catch {
+        if (!cancelled) setAvailabilityMap({});
+      } finally {
+        if (!cancelled) setLoadingAvailability(false);
+      }
+    }, 200);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [form.startTime, form.endTime, form.bufferMinutes]);
+
+  const selectedVenue = venues.find((v) => v._id === form.venueId);
+
+  function setEquipmentQty(eq, nextQty) {
+    const slotAvail = availabilityMap[eq._id];
+    const maxAllowed = slotAvail ? slotAvail.available : eq.capacity;
+    const clamped = Math.max(0, Math.min(nextQty, maxAllowed));
+
     setForm((f) => {
-      const exists = f.equipmentIds.includes(eqId);
-      return {
-        ...f,
-        equipmentIds: exists
-          ? f.equipmentIds.filter((id) => id !== eqId)
-          : [...f.equipmentIds, eqId],
-      };
+      const updated = { ...f.equipmentQuantities };
+      if (clamped <= 0) {
+        delete updated[eq._id];
+      } else {
+        updated[eq._id] = clamped;
+      }
+      return { ...f, equipmentQuantities: updated };
     });
   }
+
+  const selectedEquipmentEntries = Object.entries(form.equipmentQuantities).filter(
+    ([, qty]) => qty > 0
+  );
+  const totalSelectedUnits = selectedEquipmentEntries.reduce((sum, [, qty]) => sum + qty, 0);
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -105,16 +151,41 @@ export default function NewBooking() {
       return;
     }
 
-    if (endDate <= startDate) {
+    if (!validRange) {
       toast.error("Event end time must be after start time");
       return;
     }
 
+    // Client-side guard against exceeding known slot availability
+    for (const [resourceId, quantity] of selectedEquipmentEntries) {
+      const eq = equipment.find((item) => item._id === resourceId);
+      const slotAvail = availabilityMap[resourceId];
+      const maxAllowed = slotAvail ? slotAvail.available : eq?.capacity ?? quantity;
+      if (quantity > maxAllowed) {
+        toast.error(
+          `Only ${maxAllowed} unit(s) of "${eq?.name || "equipment"}" available for this time slot`
+        );
+        return;
+      }
+    }
+
+    const equipmentRequests = selectedEquipmentEntries.map(([resourceId, quantity]) => ({
+      resourceId,
+      quantity,
+    }));
+
     setSubmitting(true);
     try {
-      const res = await api.post("/bookings", {
-        ...form,
+      await api.post("/bookings", {
+        title: form.title,
+        clubName: form.clubName,
+        description: form.description,
+        venueId: form.venueId,
+        equipmentRequests,
+        startTime: startDate.toISOString(),
+        endTime: endDate.toISOString(),
         requestedSeats: Number(form.requestedSeats),
+        bufferMinutes: Number(form.bufferMinutes),
       });
       toast.success(
         `Provisional hold locked! Event submitted for In-Charge approval.`
@@ -137,17 +208,17 @@ export default function NewBooking() {
       <PageHeader
         eyebrow="Venue Reservations"
         title="Book Venue & Equipment"
-        subtitle="Request campus spaces and equipment for your club's upcoming events."
+        subtitle="Request campus spaces and variable equipment quantities for your club's upcoming events."
       />
 
       {conflictError && (
         <div className="mb-6 p-4 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-200 flex items-start gap-3">
           <ShieldAlert className="h-5 w-5 shrink-0 text-rose-400 mt-0.5" />
           <div>
-            <h4 className="font-bold text-sm">Time-Slot Conflict Detected</h4>
+            <h4 className="font-bold text-sm">Resource Conflict Detected</h4>
             <p className="text-xs text-rose-200 mt-1 leading-relaxed">{conflictError}</p>
             <p className="text-[11px] text-rose-300/80 mt-2">
-              Tip: Pick an alternate time or choose a different campus venue.
+              Tip: Pick an alternate time, choose a different venue, or lower requested equipment units.
             </p>
           </div>
         </div>
@@ -249,28 +320,108 @@ export default function NewBooking() {
             </div>
           </div>
 
-          {/* Equipment Checkboxes */}
+          {/* Quantity-Aware Equipment Selector */}
           <div>
-            <label className="label mb-2">Required AV / Lab Equipment</label>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <label className="label mb-0">Required AV / Lab Equipment</label>
+              <span className="text-[11px] text-slate-400">
+                {loadingAvailability
+                  ? "Checking live stock for slot..."
+                  : selectedEquipmentEntries.length > 0
+                  ? `${selectedEquipmentEntries.length} item(s) · ${totalSelectedUnits} unit(s) selected`
+                  : "Pick exact units needed — remaining stock stays free for other clubs"}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {equipment.map((eq) => {
-                const selected = form.equipmentIds.includes(eq._id);
+                const qty = form.equipmentQuantities[eq._id] || 0;
+                const slotAvail = availabilityMap[eq._id];
+                const available = slotAvail ? slotAvail.available : eq.capacity;
+                const selected = qty > 0;
+                const exceedsSlot = qty > available;
+                const soldOut = available === 0;
+
                 return (
-                  <button
+                  <div
                     key={eq._id}
-                    type="button"
-                    onClick={() => handleEquipmentToggle(eq._id)}
-                    className={`p-3 rounded-xl border text-left text-xs transition flex flex-col justify-between ${
-                      selected
+                    onClick={() => {
+                      if (!selected && !soldOut) setEquipmentQty(eq, 1);
+                    }}
+                    className={`p-3.5 rounded-xl border text-left text-xs transition flex flex-col justify-between gap-3 ${
+                      exceedsSlot
+                        ? "border-rose-400/60 bg-rose-500/10 text-white"
+                        : selected
                         ? "border-teal-300/60 bg-teal-400/10 text-white"
-                        : "border-white/[0.08] bg-ink-900/60 text-slate-400 hover:border-white/20"
+                        : soldOut
+                        ? "border-white/[0.06] bg-ink-900/40 text-slate-500 opacity-70"
+                        : "border-white/[0.08] bg-ink-900/60 text-slate-400 hover:border-white/20 cursor-pointer"
                     }`}
                   >
-                    <span className="font-semibold text-slate-200">{eq.name}</span>
-                    <span className="text-[10.5px] text-slate-500 mt-1">
-                      {eq.capacity} unit(s) · {eq.building}
-                    </span>
-                  </button>
+                    <div>
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="font-semibold text-slate-100 leading-snug">
+                          {eq.name}
+                        </span>
+                        {selected && (
+                          <span className="shrink-0 rounded-md bg-teal-400/20 px-1.5 py-0.5 text-[10.5px] font-bold text-teal-200">
+                            ×{qty}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[10.5px] text-slate-400 mt-1">
+                        {eq.building} ·{" "}
+                        <span
+                          className={
+                            soldOut
+                              ? "text-rose-300 font-semibold"
+                              : slotAvail && slotAvail.reserved > 0
+                              ? "text-amber-300 font-semibold"
+                              : "text-teal-300/90"
+                          }
+                        >
+                          {available} of {eq.capacity} available
+                        </span>
+                      </p>
+                      {exceedsSlot && (
+                        <p className="text-[10.5px] text-rose-300 font-semibold mt-1">
+                          Exceeds slot availability (max {available})
+                        </p>
+                      )}
+                    </div>
+
+                    <div
+                      className="flex items-center justify-between pt-2 border-t border-white/[0.06]"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <span className="text-[10.5px] uppercase tracking-wider text-slate-500 font-semibold">
+                        Units
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          aria-label={`Decrease ${eq.name} quantity`}
+                          disabled={qty <= 0}
+                          onClick={() => setEquipmentQty(eq, qty - 1)}
+                          className="h-7 w-7 rounded-lg border border-white/10 bg-ink-950/80 flex items-center justify-center text-slate-200 hover:border-white/30 disabled:opacity-35 disabled:cursor-not-allowed transition"
+                        >
+                          <Minus className="h-3.5 w-3.5" />
+                        </button>
+                        <span className="w-7 text-center font-bold text-sm text-white tabular-nums">
+                          {qty}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label={`Increase ${eq.name} quantity`}
+                          disabled={qty >= available}
+                          onClick={() => setEquipmentQty(eq, qty + 1)}
+                          className="h-7 w-7 rounded-lg border border-white/10 bg-ink-950/80 flex items-center justify-center text-slate-200 hover:border-teal-300/50 disabled:opacity-35 disabled:cursor-not-allowed transition"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
                 );
               })}
             </div>
@@ -314,7 +465,7 @@ export default function NewBooking() {
             </div>
             <p className="text-slate-300 leading-relaxed">
               To prevent back-to-back overlap and allow room turnaround, your hold will lock the venue
-              until:
+              and selected equipment units until:
             </p>
             <p className="text-sm font-bold text-white mt-1">
               {bufferEndDate ? fmtDateTime(bufferEndDate) : "—"}{" "}

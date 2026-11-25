@@ -26,7 +26,7 @@ import {
   Spinner,
   ConfirmButton,
 } from "../components/ui";
-import { fmtDateTime, fmtRange } from "../utils/format";
+import { fmtDateTime, fmtRange, fmtEquipmentList } from "../utils/format";
 
 export default function ApprovalQueue() {
   const { user } = useAuth();
@@ -300,9 +300,7 @@ export default function ApprovalQueue() {
                   <div>
                     <span className="text-slate-400 block mb-1">Requested Equipment</span>
                     <span className="text-slate-200">
-                      {b.equipmentIds && b.equipmentIds.length > 0
-                        ? b.equipmentIds.map((eq) => eq.name).join(", ")
-                        : "None"}
+                      {fmtEquipmentList(b, "None")}
                     </span>
                   </div>
                 </div>
@@ -382,6 +380,10 @@ export default function ApprovalQueue() {
               <p>
                 <span className="text-slate-400">Time:</span>{" "}
                 {fmtRange(selectedBooking.startTime, selectedBooking.endTime)}
+              </p>
+              <p>
+                <span className="text-slate-400">Equipment:</span>{" "}
+                {fmtEquipmentList(selectedBooking, "None")}
               </p>
             </div>
 

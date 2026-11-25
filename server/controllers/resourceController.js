@@ -1,6 +1,7 @@
 const Resource = require("../models/Resource");
 const User = require("../models/User");
 const auditBus = require("../services/auditBus");
+const { getEquipmentAvailability } = require("../services/conflictService");
 const { httpError } = require("../utils/httpError");
 
 const EDITABLE_FIELDS = ["name", "building", "capacity", "inchargeId", "imageUrl", "isActive"];
@@ -95,6 +96,40 @@ async function updateResource(req, res, next) {
   }
 }
 
+// GET /api/resources/availability?startTime=...&endTime=...&bufferMinutes=15
+async function listEquipmentAvailability(req, res, next) {
+  try {
+    const { startTime, endTime, bufferMinutes = 15 } = req.query;
+    if (!startTime || !endTime) {
+      throw httpError(400, "startTime and endTime query parameters are required");
+    }
+
+    const start = new Date(startTime);
+    const end = new Date(endTime);
+    const buffer = Number(bufferMinutes);
+
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+      throw httpError(400, "startTime and endTime must be valid dates");
+    }
+    if (end <= start) {
+      throw httpError(400, "endTime must be strictly after startTime");
+    }
+    if (!Number.isFinite(buffer) || buffer < 0) {
+      throw httpError(400, "bufferMinutes must be a non-negative number");
+    }
+
+    const bufferEndTime = new Date(end.getTime() + buffer * 60 * 1000);
+    const availability = await getEquipmentAvailability({
+      startTime: start,
+      bufferEndTime,
+    });
+
+    return res.json({ availability, startTime: start, bufferEndTime });
+  } catch (err) {
+    next(err);
+  }
+}
+
 // GET /api/users?role=incharge (admin / osa_dean)
 async function listUsers(req, res, next) {
   try {
@@ -107,4 +142,10 @@ async function listUsers(req, res, next) {
   }
 }
 
-module.exports = { listResources, createResource, updateResource, listUsers };
+module.exports = {
+  listResources,
+  listEquipmentAvailability,
+  createResource,
+  updateResource,
+  listUsers,
+};

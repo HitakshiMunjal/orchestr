@@ -27,7 +27,7 @@ import {
   ConfirmButton,
   Spinner,
 } from "../../components/ui";
-import { fmtDateTime, fmtRange } from "../../utils/format";
+import { fmtDateTime, fmtRange, fmtEquipmentList } from "../../utils/format";
 
 export default function MyEvents() {
   const { user } = useAuth();
@@ -213,9 +213,7 @@ export default function MyEvents() {
                   <div>
                     <span className="text-slate-400 block mb-1">Equipped Gear</span>
                     <span className="text-slate-200">
-                      {b.equipmentIds && b.equipmentIds.length > 0
-                        ? b.equipmentIds.map((eq) => eq.name).join(", ")
-                        : "No extra equipment"}
+                      {fmtEquipmentList(b, "No extra equipment")}
                     </span>
                   </div>
 
