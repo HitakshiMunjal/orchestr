@@ -3,7 +3,8 @@ import axios from "axios";
 export const TOKEN_KEY = "orchestrr_token";
 export const USER_KEY = "orchestrr_user";
 
-const api = axios.create({ baseURL: "/api" });
+const baseURL = (import.meta.env.VITE_API_URL || "/api").replace(/\/+$/, "");
+const api = axios.create({ baseURL });
 
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem(TOKEN_KEY);
