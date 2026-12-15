@@ -14,7 +14,7 @@ import {
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import api, { errMsg } from "../api/client";
-import { PageHeader, Modal, Spinner, EmptyState, LoadingGrid } from "../components/ui";
+import { PageHeader, Modal, Select, Spinner, EmptyState, LoadingGrid } from "../components/ui";
 
 export default function Catalog() {
   const { user } = useAuth();
@@ -294,15 +294,15 @@ export default function Catalog() {
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="label">Resource Type</label>
-                <select
-                  className="input"
+                <Select
                   value={form.type}
-                  onChange={(e) => setForm({ ...form, type: e.target.value })}
+                  onChange={(nextType) => setForm({ ...form, type: nextType })}
                   disabled={Boolean(editingResource)}
-                >
-                  <option value="venue">Venue (Room)</option>
-                  <option value="equipment">Equipment (Gear)</option>
-                </select>
+                  options={[
+                    { value: "venue", label: "Venue (Room)", sublabel: "Auditorium, hall, lab, or ground", icon: Building2 },
+                    { value: "equipment", label: "Equipment (Gear)", sublabel: "Shared AV or lab units", icon: Cpu },
+                  ]}
+                />
               </div>
               <div>
                 <label className="label">
@@ -332,19 +332,17 @@ export default function Catalog() {
 
             <div>
               <label className="label">Assigned Venue In-Charge</label>
-              <select
-                className="input"
-                required
+              <Select
                 value={form.inchargeId}
-                onChange={(e) => setForm({ ...form, inchargeId: e.target.value })}
-              >
-                <option value="">Select In-Charge Faculty...</option>
-                {incharges.map((inc) => (
-                  <option key={inc._id} value={inc._id}>
-                    {inc.name} ({inc.email}) · {inc.department}
-                  </option>
-                ))}
-              </select>
+                placeholder="Select In-Charge Faculty..."
+                onChange={(nextIncharge) => setForm({ ...form, inchargeId: nextIncharge })}
+                options={incharges.map((inc) => ({
+                  value: inc._id,
+                  label: inc.name,
+                  sublabel: `${inc.email} · ${inc.department}`,
+                  icon: Shield,
+                }))}
+              />
             </div>
 
             <div className="flex items-center gap-2 pt-2">

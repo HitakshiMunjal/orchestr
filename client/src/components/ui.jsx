@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, Loader2, X } from "lucide-react";
+import { createPortal } from "react-dom";
+import { Check, ChevronDown, Loader2, X } from "lucide-react";
 
 const STATUS_STYLES = {
   PENDING_INCHARGE: { label: "Awaiting In-Charge", cls: "bg-amber-400/10 text-amber-300 ring-amber-400/30" },
@@ -197,6 +198,174 @@ export function ConfirmButton({ onConfirm, children, confirmLabel = "Click to co
     <button id={id} type="button" disabled={disabled} onClick={handleClick} className={`${className} ${armed ? "ring-2 ring-rose-400/60" : ""}`}>
       {armed ? confirmLabel : children}
     </button>
+  );
+}
+
+export function Select({
+  id,
+  value,
+  onChange,
+  options = [],
+  placeholder = "Select an option...",
+  disabled = false,
+  className = "",
+}) {
+  const [open, setOpen] = useState(false);
+  const [menuStyle, setMenuStyle] = useState(null);
+  const triggerRef = useRef(null);
+  const menuRef = useRef(null);
+
+  const selected = options.find((opt) => String(opt.value) === String(value));
+
+  function updatePosition() {
+    const el = triggerRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const openUpward = spaceBelow < 240 && rect.top > spaceBelow;
+    setMenuStyle({
+      position: "fixed",
+      left: rect.left,
+      width: rect.width,
+      ...(openUpward
+        ? { bottom: window.innerHeight - rect.top + 6 }
+        : { top: rect.bottom + 6 }),
+    });
+  }
+
+  useEffect(() => {
+    if (!open) return undefined;
+    updatePosition();
+
+    const onKey = (e) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    const onPointerDown = (e) => {
+      if (
+        triggerRef.current?.contains(e.target) ||
+        menuRef.current?.contains(e.target)
+      ) {
+        return;
+      }
+      setOpen(false);
+    };
+    const onViewportChange = () => updatePosition();
+
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("resize", onViewportChange);
+    window.addEventListener("scroll", onViewportChange, true);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("resize", onViewportChange);
+      window.removeEventListener("scroll", onViewportChange, true);
+    };
+  }, [open]);
+
+  const SelectedIcon = selected?.icon;
+
+  return (
+    <div className={`relative ${className}`}>
+      <button
+        ref={triggerRef}
+        id={id}
+        type="button"
+        disabled={disabled}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={() => {
+          if (!disabled) setOpen((prev) => !prev);
+        }}
+        className={`input flex items-center justify-between gap-2 text-left transition ${
+          open ? "border-teal-300/60 ring-2 ring-teal-400/20" : ""
+        } ${disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer"}`}
+      >
+        <span className="flex min-w-0 items-center gap-2 truncate">
+          {SelectedIcon && (
+            <SelectedIcon className="h-4 w-4 shrink-0 text-teal-300" />
+          )}
+          <span
+            className={`truncate ${
+              selected ? "text-white font-medium" : "text-slate-500"
+            }`}
+          >
+            {selected ? selected.label : placeholder}
+          </span>
+        </span>
+        <ChevronDown
+          className={`h-4 w-4 shrink-0 text-slate-400 transition-transform duration-200 ${
+            open ? "rotate-180 text-teal-300" : ""
+          }`}
+        />
+      </button>
+
+      {open &&
+        menuStyle &&
+        createPortal(
+          <div
+            ref={menuRef}
+            role="listbox"
+            style={menuStyle}
+            className="z-[70] max-h-64 overflow-y-auto rounded-xl border border-white/10 bg-ink-900/95 p-1.5 shadow-2xl backdrop-blur-xl animate-fade-up"
+          >
+            {options.length === 0 ? (
+              <p className="px-3 py-2 text-xs text-slate-500">No options available</p>
+            ) : (
+              options.map((opt) => {
+                const isSelected = String(opt.value) === String(value);
+                const OptIcon = opt.icon;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    role="option"
+                    aria-selected={isSelected}
+                    onClick={() => {
+                      onChange(opt.value);
+                      setOpen(false);
+                    }}
+                    className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left transition ${
+                      isSelected
+                        ? "bg-teal-400/15 text-white"
+                        : "text-slate-300 hover:bg-white/[0.06] hover:text-white"
+                    }`}
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      {OptIcon && (
+                        <OptIcon
+                          className={`h-4 w-4 shrink-0 ${
+                            isSelected ? "text-teal-300" : "text-slate-400"
+                          }`}
+                        />
+                      )}
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium leading-tight">
+                          {opt.label}
+                        </p>
+                        {opt.sublabel && (
+                          <p className="mt-0.5 truncate text-[11px] text-slate-400">
+                            {opt.sublabel}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      {opt.badge && (
+                        <span className="rounded-md bg-white/[0.06] px-1.5 py-0.5 text-[10.5px] font-semibold text-teal-300">
+                          {opt.badge}
+                        </span>
+                      )}
+                      {isSelected && <Check className="h-4 w-4 text-teal-300" />}
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </div>,
+          document.body
+        )}
+    </div>
   );
 }
 

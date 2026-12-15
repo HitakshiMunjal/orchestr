@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   CalendarPlus,
+  Building2,
   Clock,
   ShieldAlert,
   Minus,
@@ -9,7 +10,7 @@ import {
 } from "lucide-react";
 import { useToast } from "../../context/ToastContext";
 import api, { errMsg } from "../../api/client";
-import { PageHeader, Spinner } from "../../components/ui";
+import { PageHeader, Select, Spinner } from "../../components/ui";
 import { toLocalInput, fmtDateTime } from "../../utils/format";
 
 export default function NewBooking() {
@@ -277,12 +278,10 @@ export default function NewBooking() {
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label className="label">Select Campus Venue</label>
-              <select
-                className="input"
-                required
+              <Select
                 value={form.venueId}
-                onChange={(e) => {
-                  const newVenueId = e.target.value;
+                placeholder="Choose a campus venue..."
+                onChange={(newVenueId) => {
                   const v = venues.find((item) => item._id === newVenueId);
                   setForm({
                     ...form,
@@ -292,13 +291,14 @@ export default function NewBooking() {
                       : form.requestedSeats,
                   });
                 }}
-              >
-                {venues.map((v) => (
-                  <option key={v._id} value={v._id}>
-                    {v.name} ({v.building}) · Max {v.capacity} Seats
-                  </option>
-                ))}
-              </select>
+                options={venues.map((v) => ({
+                  value: v._id,
+                  label: v.name,
+                  sublabel: v.building,
+                  badge: `${v.capacity} seats`,
+                  icon: Building2,
+                }))}
+              />
             </div>
 
             <div>

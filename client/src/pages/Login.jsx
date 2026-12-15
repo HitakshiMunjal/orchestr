@@ -20,7 +20,7 @@ import { useToast } from "../context/ToastContext";
 import { errMsg } from "../api/client";
 import { firstName } from "../utils/format";
 import Logo from "../components/Logo";
-import { Spinner } from "../components/ui";
+import { Select, Spinner } from "../components/ui";
 
 const DEMO_PASSWORD = "password123";
 
@@ -192,10 +192,15 @@ export default function Login() {
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="label" htmlFor="signup-role">I am a</label>
-                    <select id="signup-role" className="input" value={form.role} onChange={set("role")}>
-                      <option value="student">Student</option>
-                      <option value="organizer">Club Organizer</option>
-                    </select>
+                    <Select
+                      id="signup-role"
+                      value={form.role}
+                      onChange={(nextRole) => setForm((f) => ({ ...f, role: nextRole }))}
+                      options={[
+                        { value: "student", label: "Student", sublabel: "Browse & register for events", icon: GraduationCap },
+                        { value: "organizer", label: "Club Organizer", sublabel: "Book venues & run check-ins", icon: Megaphone },
+                      ]}
+                    />
                   </div>
                   <div>
                     <label className="label" htmlFor="signup-dept">Department</label>
