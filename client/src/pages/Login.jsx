@@ -219,7 +219,7 @@ export default function Login() {
           <div className="mt-6">
             <div className="mb-3 flex items-center gap-3">
               <span className="h-px flex-1 bg-white/10" />
-              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-500">One-click demo roles</p>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-500">Quick access</p>
               <span className="h-px flex-1 bg-white/10" />
             </div>
             <div className="grid grid-cols-5 gap-2">
@@ -240,9 +240,6 @@ export default function Login() {
                 </button>
               ))}
             </div>
-            <p className="mt-3 text-center text-xs text-slate-600">
-              All demo accounts use password <code className="text-slate-400">{DEMO_PASSWORD}</code>
-            </p>
           </div>
         </div>
       </section>

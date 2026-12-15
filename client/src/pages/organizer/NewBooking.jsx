@@ -24,6 +24,7 @@ export default function NewBooking() {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [conflictError, setConflictError] = useState(null);
+  const [conflictNextStart, setConflictNextStart] = useState(null);
 
   // Form State
   const now = new Date();
@@ -144,6 +145,7 @@ export default function NewBooking() {
   async function handleSubmit(e) {
     e.preventDefault();
     setConflictError(null);
+    setConflictNextStart(null);
 
     if (selectedVenue && form.requestedSeats > selectedVenue.capacity) {
       toast.error(
@@ -196,6 +198,7 @@ export default function NewBooking() {
       const message = errMsg(err);
       if (err.response?.status === 409) {
         setConflictError(message);
+        setConflictNextStart(err.response?.data?.bufferEndTime || null);
       } else {
         toast.error(message);
       }
@@ -216,11 +219,17 @@ export default function NewBooking() {
         <div className="mb-6 p-4 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-200 flex items-start gap-3">
           <ShieldAlert className="h-5 w-5 shrink-0 text-rose-400 mt-0.5" />
           <div>
-            <h4 className="font-bold text-sm">Resource Conflict Detected</h4>
+            <h4 className="font-bold text-sm">Slot Unavailable</h4>
             <p className="text-xs text-rose-200 mt-1 leading-relaxed">{conflictError}</p>
-            <p className="text-[11px] text-rose-300/80 mt-2">
-              Tip: Pick an alternate time, choose a different venue, or lower requested equipment units.
-            </p>
+            {conflictNextStart ? (
+              <p className="text-xs text-teal-200 font-semibold mt-2">
+                Earliest next start for this venue: {fmtDateTime(conflictNextStart)}
+              </p>
+            ) : (
+              <p className="text-[11px] text-rose-300/80 mt-2">
+                Pick an alternate time, choose a different venue, or lower requested equipment units.
+              </p>
+            )}
           </div>
         </div>
       )}

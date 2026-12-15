@@ -1,6 +1,21 @@
 const { EventBooking, ACTIVE_HOLD_STATUSES } = require("../models/EventBooking");
 const Resource = require("../models/Resource");
 
+const STATUS_LABELS = {
+  PENDING_INCHARGE: "pending approval",
+  PENDING_OSA_DEAN: "pending final approval",
+  APPROVED_OPEN: "confirmed",
+};
+
+function fmtSlotTime(date) {
+  if (!date) return "";
+  return new Date(date).toLocaleTimeString("en-IN", {
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone: "Asia/Kolkata",
+  });
+}
+
 function idStr(ref) {
   if (!ref) return "";
   return String(typeof ref === "object" && ref._id ? ref._id : ref);
@@ -135,11 +150,16 @@ async function checkResourceConflicts({
     .session(session);
 
   if (conflictingVenueBooking) {
+    const statusText = STATUS_LABELS[conflictingVenueBooking.status] || "reserved";
+    const venueName = conflictingVenueBooking.venueId?.name || "this venue";
+    const nextStart = fmtSlotTime(conflictingVenueBooking.bufferEndTime);
+    const bufMins = conflictingVenueBooking.bufferMinutes ?? 15;
     return {
       type: "venue",
       booking: conflictingVenueBooking,
       conflictingBookingId: conflictingVenueBooking._id,
-      message: `Time-slot conflict with "${conflictingVenueBooking.title}" (${conflictingVenueBooking.clubName}) holding status [${conflictingVenueBooking.status}] at ${conflictingVenueBooking.venueId?.name || "this venue"}`,
+      bufferEndTime: conflictingVenueBooking.bufferEndTime,
+      message: `${venueName} is already ${statusText} for "${conflictingVenueBooking.title}" (${conflictingVenueBooking.clubName}) until ${nextStart} (including ${bufMins}m turnaround buffer).`,
     };
   }
 

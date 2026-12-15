@@ -123,14 +123,15 @@ async function createEventBooking(req, res, next) {
         throw httpError(409, conflict.message, {
           conflictType: conflict.type,
           conflictingBookingId: conflict.conflictingBookingId,
+          ...(conflict.bufferEndTime ? { bufferEndTime: conflict.bufferEndTime } : {}),
           ...(conflict.type === "equipment"
             ? {
-                resourceId: conflict.resourceId,
-                resourceName: conflict.resourceName,
-                available: conflict.available,
-                capacity: conflict.capacity,
-                requestedQuantity: conflict.requestedQuantity,
-              }
+              resourceId: conflict.resourceId,
+              resourceName: conflict.resourceName,
+              available: conflict.available,
+              capacity: conflict.capacity,
+              requestedQuantity: conflict.requestedQuantity,
+            }
             : {}),
         });
       }
@@ -351,11 +352,10 @@ async function rejectOrCancelBooking(req, res, next) {
     });
 
     return res.json({
-      message: `Booking marked ${nextStatus}. Venue and equipment holds released.${
-        cancelledRegistrationsCount > 0
-          ? ` Cascaded cancellation to ${cancelledRegistrationsCount} registered student(s).`
-          : ""
-      }`,
+      message: `Booking marked ${nextStatus}. Venue and equipment holds released.${cancelledRegistrationsCount > 0
+        ? ` Cascaded cancellation to ${cancelledRegistrationsCount} registered student(s).`
+        : ""
+        }`,
       booking,
       cancelledRegistrationsCount,
     });
