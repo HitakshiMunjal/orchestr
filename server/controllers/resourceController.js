@@ -1,5 +1,6 @@
 const Resource = require("../models/Resource");
 const User = require("../models/User");
+const { EventBooking, ACTIVE_HOLD_STATUSES } = require("../models/EventBooking");
 const auditBus = require("../services/auditBus");
 const { getEquipmentAvailability } = require("../services/conflictService");
 const { httpError } = require("../utils/httpError");
@@ -130,6 +131,51 @@ async function listEquipmentAvailability(req, res, next) {
   }
 }
 
+// GET /api/resources/:venueId/schedule?dayStart=...&dayEnd=... (or ?date=YYYY-MM-DD)
+async function getVenueSchedule(req, res, next) {
+  try {
+    const venue = await Resource.findOne({
+      _id: req.params.venueId,
+      type: "venue",
+    })
+      .select("name building capacity")
+      .lean();
+    if (!venue) throw httpError(404, "Venue not found");
+
+    let start;
+    let end;
+    if (req.query.dayStart && req.query.dayEnd) {
+      start = new Date(req.query.dayStart);
+      end = new Date(req.query.dayEnd);
+    } else if (req.query.date) {
+      start = new Date(`${req.query.date}T00:00:00.000Z`);
+      end = new Date(`${req.query.date}T23:59:59.999Z`);
+    } else {
+      const now = new Date();
+      start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+      end = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+    }
+
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end <= start) {
+      throw httpError(400, "Valid dayStart/dayEnd or date query parameters are required");
+    }
+
+    const bookings = await EventBooking.find({
+      venueId: venue._id,
+      status: { $in: ACTIVE_HOLD_STATUSES },
+      startTime: { $lt: end },
+      bufferEndTime: { $gt: start },
+    })
+      .select("title clubName status startTime endTime bufferEndTime bufferMinutes")
+      .sort({ startTime: 1 })
+      .lean();
+
+    return res.json({ venue, bookings, dayStart: start, dayEnd: end });
+  } catch (err) {
+    next(err);
+  }
+}
+
 // GET /api/users?role=incharge (admin / osa_dean)
 async function listUsers(req, res, next) {
   try {
@@ -145,6 +191,7 @@ async function listUsers(req, res, next) {
 module.exports = {
   listResources,
   listEquipmentAvailability,
+  getVenueSchedule,
   createResource,
   updateResource,
   listUsers,

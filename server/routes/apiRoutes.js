@@ -4,6 +4,7 @@ const { signup, login, me } = require("../controllers/authController");
 const {
   listResources,
   listEquipmentAvailability,
+  getVenueSchedule,
   createResource,
   updateResource,
   listUsers,
@@ -25,6 +26,7 @@ const {
   listEventRegistrations,
   doorCheckIn,
   downloadCertificate,
+  verifyCertificate,
 } = require("../controllers/registrationController");
 const { getOperationalAnalytics } = require("../controllers/analyticsController");
 
@@ -47,6 +49,12 @@ router.get(
   verifyToken,
   requireRole("organizer", "incharge", "osa_dean", "admin"),
   listEquipmentAvailability
+);
+router.get(
+  "/resources/:venueId/schedule",
+  verifyToken,
+  requireRole("organizer", "incharge", "osa_dean", "admin"),
+  getVenueSchedule
 );
 router.post("/resources", verifyToken, requireRole("admin"), createResource);
 router.patch("/resources/:id", verifyToken, requireRole("admin"), updateResource);
@@ -129,6 +137,8 @@ router.get(
   requireRole("student", "osa_dean", "admin"),
   downloadCertificate
 );
+// Public certificate authenticity verification (no login required)
+router.get("/certificates/verify/:registrationId", verifyCertificate);
 
 // Scoped Operational Analytics & Audit Trail
 router.get(

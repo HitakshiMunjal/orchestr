@@ -13,6 +13,7 @@ import MyEvents from "./pages/organizer/MyEvents";
 import DoorScanner from "./pages/organizer/DoorScanner";
 import ApprovalQueue from "./pages/ApprovalQueue";
 import Analytics from "./pages/Analytics";
+import VerifyCertificate from "./pages/VerifyCertificate";
 
 function Splash() {
   return (
@@ -45,6 +46,7 @@ export default function App() {
         <AuthProvider>
           <Routes>
             <Route path="/login" element={<Login />} />
+            <Route path="/verify/:registrationId" element={<VerifyCertificate />} />
             <Route
               element={
                 <RequireAuth>

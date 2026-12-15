@@ -7,11 +7,32 @@ import {
   ShieldAlert,
   Minus,
   Plus,
+  CheckCircle2,
+  CalendarDays,
 } from "lucide-react";
 import { useToast } from "../../context/ToastContext";
 import api, { errMsg } from "../../api/client";
 import { PageHeader, Select, Spinner } from "../../components/ui";
-import { toLocalInput, fmtDateTime } from "../../utils/format";
+import { toLocalInput, fmtDateTime, fmtTime } from "../../utils/format";
+
+const TIMELINE_START_MIN = 8 * 60; // 8:00 AM
+const TIMELINE_END_MIN = 22 * 60; // 10:00 PM
+const TIMELINE_SPAN_MIN = TIMELINE_END_MIN - TIMELINE_START_MIN;
+const TIMELINE_TICKS = [8, 10, 12, 14, 16, 18, 20, 22];
+
+function minsFromDayStart(date, dayStart) {
+  return (new Date(date).getTime() - dayStart.getTime()) / (60 * 1000);
+}
+
+function toTimelineSegment(start, end, dayStart) {
+  const s = Math.max(TIMELINE_START_MIN, Math.min(TIMELINE_END_MIN, minsFromDayStart(start, dayStart)));
+  const e = Math.max(TIMELINE_START_MIN, Math.min(TIMELINE_END_MIN, minsFromDayStart(end, dayStart)));
+  if (e <= s) return null;
+  return {
+    left: `${((s - TIMELINE_START_MIN) / TIMELINE_SPAN_MIN) * 100}%`,
+    width: `${((e - s) / TIMELINE_SPAN_MIN) * 100}%`,
+  };
+}
 
 export default function NewBooking() {
   const toast = useToast();
@@ -21,6 +42,8 @@ export default function NewBooking() {
   const [equipment, setEquipment] = useState([]);
   const [availabilityMap, setAvailabilityMap] = useState({});
   const [loadingAvailability, setLoadingAvailability] = useState(false);
+  const [venueSchedule, setVenueSchedule] = useState([]);
+  const [loadingSchedule, setLoadingSchedule] = useState(false);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [conflictError, setConflictError] = useState(null);
@@ -81,6 +104,87 @@ export default function NewBooking() {
   const bufferEndDate = !Number.isNaN(endDate.getTime())
     ? new Date(endDate.getTime() + form.bufferMinutes * 60 * 1000)
     : null;
+
+  const scheduleDateKey =
+    typeof form.startTime === "string" && form.startTime.length >= 10
+      ? form.startTime.slice(0, 10)
+      : "";
+
+  const scheduleDayStart = scheduleDateKey
+    ? (() => {
+        const [y, m, d] = scheduleDateKey.split("-").map(Number);
+        return new Date(y, m - 1, d, 0, 0, 0, 0);
+      })()
+    : null;
+
+  // Fetch booked slots for the selected venue + date so organizers see free windows visually
+  useEffect(() => {
+    if (!form.venueId || !scheduleDayStart || Number.isNaN(scheduleDayStart.getTime())) {
+      setVenueSchedule([]);
+      return;
+    }
+
+    let cancelled = false;
+    const dayEnd = new Date(
+      scheduleDayStart.getFullYear(),
+      scheduleDayStart.getMonth(),
+      scheduleDayStart.getDate(),
+      23,
+      59,
+      59,
+      999
+    );
+
+    async function loadSchedule() {
+      try {
+        setLoadingSchedule(true);
+        const res = await api.get(`/resources/${form.venueId}/schedule`, {
+          params: {
+            dayStart: scheduleDayStart.toISOString(),
+            dayEnd: dayEnd.toISOString(),
+          },
+        });
+        if (!cancelled) {
+          setVenueSchedule(res.data.bookings || []);
+        }
+      } catch {
+        if (!cancelled) setVenueSchedule([]);
+      } finally {
+        if (!cancelled) setLoadingSchedule(false);
+      }
+    }
+
+    loadSchedule();
+    return () => {
+      cancelled = true;
+    };
+  }, [form.venueId, scheduleDateKey]);
+
+  const liveVenueConflict =
+    validRange && bufferEndDate
+      ? venueSchedule.find(
+          (b) =>
+            new Date(b.startTime) < bufferEndDate &&
+            new Date(b.bufferEndTime) > startDate
+        ) || null
+      : null;
+
+  function snapStartTo(nextStartISO) {
+    const nextStart = new Date(nextStartISO);
+    if (Number.isNaN(nextStart.getTime())) return;
+    const durationMs =
+      validRange && endDate > startDate
+        ? endDate.getTime() - startDate.getTime()
+        : 2 * 60 * 60 * 1000;
+    const nextEnd = new Date(nextStart.getTime() + durationMs);
+    setConflictError(null);
+    setConflictNextStart(null);
+    setForm((f) => ({
+      ...f,
+      startTime: toLocalInput(nextStart),
+      endTime: toLocalInput(nextEnd),
+    }));
+  }
 
   // Fetch live slot-specific equipment availability whenever the time window changes
   useEffect(() => {
@@ -437,11 +541,9 @@ export default function NewBooking() {
           </div>
         </div>
 
-        {/* Schedule & Automatic 15-Minute Buffer */}
+        {/* Schedule & Day Availability */}
         <div className="glass p-6 space-y-4">
-          <h3 className="font-bold text-white text-base">
-            3. Schedule & Automated Buffer Lock
-          </h3>
+          <h3 className="font-bold text-white text-base">3. Date &amp; Time</h3>
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label className="label">Start Time</label>
@@ -466,23 +568,185 @@ export default function NewBooking() {
             </div>
           </div>
 
-          {/* Buffer Visualizer Box */}
-          <div className="p-4 rounded-xl bg-ink-900/80 border border-teal-400/30 text-xs">
-            <div className="flex items-center gap-2 text-teal-300 font-bold mb-1">
-              <Clock className="h-4 w-4" />
-              <span>Automated 15-Minute Cleanup Buffer</span>
+          {/* Visual Venue Day Availability Timeline */}
+          {selectedVenue && scheduleDayStart && (
+            <div className="rounded-xl border border-white/[0.08] bg-ink-950/70 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-semibold text-white">
+                  <CalendarDays className="h-4 w-4 text-teal-300" />
+                  <span>
+                    {selectedVenue.name} —{" "}
+                    {scheduleDayStart.toLocaleDateString("en-IN", {
+                      weekday: "short",
+                      day: "numeric",
+                      month: "short",
+                    })}
+                  </span>
+                </div>
+                {loadingSchedule ? (
+                  <span className="text-[11px] text-slate-400">Loading day schedule...</span>
+                ) : venueSchedule.length === 0 ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-400/10 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300 ring-1 ring-emerald-400/30">
+                    <CheckCircle2 className="h-3 w-3" /> Wide open all day
+                  </span>
+                ) : (
+                  <span className="rounded-full bg-amber-400/10 px-2.5 py-0.5 text-[11px] font-semibold text-amber-300 ring-1 ring-amber-400/30">
+                    {venueSchedule.length} slot{venueSchedule.length === 1 ? "" : "s"} occupied
+                  </span>
+                )}
+              </div>
+
+              {/* 8 AM - 10 PM timeline strip */}
+              <div>
+                <div className="relative h-9 w-full overflow-hidden rounded-lg border border-white/[0.07] bg-ink-900/80">
+                  {/* Subtle vertical grid lines */}
+                  {TIMELINE_TICKS.slice(1, -1).map((hr) => {
+                    const pct = ((hr * 60 - TIMELINE_START_MIN) / TIMELINE_SPAN_MIN) * 100;
+                    return (
+                      <span
+                        key={hr}
+                        style={{ left: `${pct}%` }}
+                        className="pointer-events-none absolute inset-y-0 w-px bg-white/[0.04]"
+                      />
+                    );
+                  })}
+
+                  {/* Existing bookings + their 15m cleanup buffers */}
+                  {venueSchedule.map((b) => {
+                    const evSeg = toTimelineSegment(b.startTime, b.endTime, scheduleDayStart);
+                    const bufSeg = toTimelineSegment(b.endTime, b.bufferEndTime, scheduleDayStart);
+                    const isConfirmed = b.status === "APPROVED_OPEN";
+                    return (
+                      <div key={b._id}>
+                        {evSeg && (
+                          <div
+                            style={evSeg}
+                            title={`${b.title} (${b.clubName}) · ${fmtTime(b.startTime)} – ${fmtTime(b.endTime)}`}
+                            className={`absolute inset-y-1 rounded-l-md px-1.5 flex items-center overflow-hidden text-[10px] font-semibold ${
+                              isConfirmed
+                                ? "bg-teal-400/25 border border-teal-400/50 text-teal-100"
+                                : "bg-amber-400/20 border border-amber-400/45 text-amber-100"
+                            }`}
+                          >
+                            <span className="truncate">{b.title}</span>
+                          </div>
+                        )}
+                        {bufSeg && (
+                          <div
+                            style={bufSeg}
+                            title={`Turnaround buffer until ${fmtTime(b.bufferEndTime)}`}
+                            className="absolute inset-y-1 rounded-r-md bg-white/[0.12] border-y border-r border-dashed border-white/25"
+                          />
+                        )}
+                      </div>
+                    );
+                  })}
+
+                  {/* Live preview of the organizer's chosen window */}
+                  {validRange &&
+                    bufferEndDate &&
+                    (() => {
+                      const mySeg = toTimelineSegment(startDate, bufferEndDate, scheduleDayStart);
+                      if (!mySeg) return null;
+                      return (
+                        <div
+                          style={mySeg}
+                          className={`pointer-events-none absolute inset-y-0.5 rounded-md border-2 border-dashed ${
+                            liveVenueConflict
+                              ? "border-rose-400 bg-rose-500/20"
+                              : "border-emerald-300 bg-emerald-400/15"
+                          }`}
+                        />
+                      );
+                    })()}
+                </div>
+
+                {/* Hour labels */}
+                <div className="mt-1 flex justify-between text-[10px] text-slate-500 tabular-nums">
+                  {TIMELINE_TICKS.map((hr) => (
+                    <span key={hr}>
+                      {hr === 12 ? "12p" : hr > 12 ? `${hr - 12}p` : `${hr}a`}
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              {/* Simple Legend */}
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[10.5px] text-slate-400">
+                <span className="flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-sm bg-teal-400/40 border border-teal-400/60" />
+                  Booked
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-sm bg-amber-400/35 border border-amber-400/60" />
+                  Pending
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <span
+                    className={`h-2.5 w-2.5 rounded-sm border-2 border-dashed ${
+                      liveVenueConflict ? "border-rose-400" : "border-emerald-300"
+                    }`}
+                  />
+                  Your slot
+                </span>
+              </div>
+
+              {/* Instant overlap alert + 1-click snap button */}
+              {liveVenueConflict && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-400/35 bg-rose-500/10 px-3 py-2 text-xs">
+                  <span className="text-rose-200">
+                    Overlaps <span className="font-semibold text-white">{liveVenueConflict.title}</span>{" "}
+                    (available from {fmtTime(liveVenueConflict.bufferEndTime)}).
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => snapStartTo(liveVenueConflict.bufferEndTime)}
+                    className="btn btn-sm bg-teal-400/20 text-teal-200 border border-teal-300/40 hover:bg-teal-400/30 text-[11px]"
+                  >
+                    Book from {fmtTime(liveVenueConflict.bufferEndTime)}
+                  </button>
+                </div>
+              )}
+
+              {/* Occupied slots list with 1-click shortcut */}
+              {venueSchedule.length > 0 && (
+                <div className="space-y-1.5 pt-2 border-t border-white/[0.06]">
+                  {venueSchedule.map((b) => (
+                    <div
+                      key={b._id}
+                      className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-slate-300"
+                    >
+                      <span className="truncate">
+                        <span className="font-semibold text-white">
+                          {fmtTime(b.startTime)} – {fmtTime(b.endTime)}
+                        </span>{" "}
+                        · {b.title}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => snapStartTo(b.bufferEndTime)}
+                        className="shrink-0 text-[11px] font-semibold text-teal-300 hover:text-teal-200 transition"
+                      >
+                        Book from {fmtTime(b.bufferEndTime)} →
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
-            <p className="text-slate-300 leading-relaxed">
-              To prevent back-to-back overlap and allow room turnaround, your hold will lock the venue
-              and selected equipment units until:
-            </p>
-            <p className="text-sm font-bold text-white mt-1">
-              {bufferEndDate ? fmtDateTime(bufferEndDate) : "—"}{" "}
-              <span className="text-teal-300 font-normal text-xs">
-                (End Time + {form.bufferMinutes}m)
+          )}
+
+          {/* Concise turnaround note */}
+          <p className="flex items-center gap-2 text-xs text-slate-400">
+            <Clock className="h-3.5 w-3.5 shrink-0 text-teal-300" />
+            <span>
+              Includes a {form.bufferMinutes}-min setup/cleanup gap — reserved until{" "}
+              <span className="font-semibold text-slate-200">
+                {bufferEndDate ? fmtDateTime(bufferEndDate) : "—"}
               </span>
-            </p>
-          </div>
+              .
+            </span>
+          </p>
         </div>
 
         {/* Submit Bar */}

@@ -4,7 +4,11 @@ const {
   registerStudentForEvent,
   cancelRegistrationAndPromote,
 } = require("../services/registrationService");
-const { createCertificateReadableStream } = require("../services/certificateStream");
+const {
+  createCertificatePdfStream,
+  getCertificateCode,
+} = require("../services/certificateStream");
+const crypto = require("crypto");
 const auditBus = require("../services/auditBus");
 
 // POST /api/events/:eventId/register
@@ -199,19 +203,103 @@ async function downloadCertificate(req, res, next) {
       });
     }
 
-    const filename = `Certificate-${registration.eventId.title.replace(/\s+/g, "_")}-${registration._id}.txt`;
-    res.setHeader("Content-Type", "text/plain; charset=utf-8");
+    const safeTitle = (registration.eventId.title || "Event").replace(/[^a-zA-Z0-9_-]+/g, "_");
+    const filename = `Certificate-${safeTitle}-${registration._id}.pdf`;
+    res.setHeader("Content-Type", "application/pdf");
     res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
 
-    const stream = createCertificateReadableStream({
+    const certCode = getCertificateCode(
+      registration._id,
+      registration.studentId._id,
+      registration.eventId._id
+    );
+    const proto = (req.get("x-forwarded-proto") || req.protocol || "https").split(",")[0].trim();
+    const host = req.get("x-forwarded-host") || req.get("host") || "";
+    const baseOrigin = (req.get("origin") || (host ? `${proto}://${host}` : "")).replace(/\/+$/, "");
+    const verifyUrl = baseOrigin
+      ? `${baseOrigin}/verify/${registration._id}?code=${certCode}`
+      : "";
+
+    const stream = createCertificatePdfStream({
       registration,
       student: registration.studentId,
       event: registration.eventId,
       venueName: registration.eventId.venueId?.name || "Campus Venue",
+      verifyUrl,
     });
 
     stream.pipe(res);
   } catch (err) {
+    next(err);
+  }
+}
+
+// GET /api/certificates/verify/:registrationId?code=CERT-... — Public certificate authenticity check
+async function verifyCertificate(req, res, next) {
+  try {
+    const { registrationId } = req.params;
+    const suppliedCode = String(req.query.code || "").trim().toUpperCase();
+
+    const registration = await Registration.findById(registrationId)
+      .populate("studentId", "name department")
+      .populate({
+        path: "eventId",
+        select: "title clubName startTime endTime venueId",
+        populate: { path: "venueId", select: "name building" },
+      })
+      .lean();
+
+    if (!registration || !registration.studentId || !registration.eventId) {
+      return res.status(404).json({
+        valid: false,
+        error: "Certificate record not found",
+      });
+    }
+
+    if (registration.status !== "CHECKED_IN") {
+      return res.status(400).json({
+        valid: false,
+        error: "Attendance has not been verified at the door for this registration",
+      });
+    }
+
+    const expectedCode = getCertificateCode(
+      registration._id,
+      registration.studentId._id,
+      registration.eventId._id
+    );
+
+    if (suppliedCode) {
+      const a = Buffer.from(suppliedCode, "utf8");
+      const b = Buffer.from(expectedCode, "utf8");
+      if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+        return res.status(400).json({
+          valid: false,
+          error: "Verification code mismatch — certificate may have been altered",
+        });
+      }
+    }
+
+    return res.json({
+      valid: true,
+      certificate: {
+        verificationCode: expectedCode,
+        registrationId: registration._id,
+        studentName: registration.studentId.name,
+        department: registration.studentId.department,
+        eventTitle: registration.eventId.title,
+        clubName: registration.eventId.clubName,
+        venueName: registration.eventId.venueId?.name || "Campus Venue",
+        venueBuilding: registration.eventId.venueId?.building || "",
+        eventStartTime: registration.eventId.startTime,
+        eventEndTime: registration.eventId.endTime,
+        checkedInAt: registration.checkedInAt,
+      },
+    });
+  } catch (err) {
+    if (err.name === "CastError") {
+      return res.status(400).json({ valid: false, error: "Invalid certificate reference ID" });
+    }
     next(err);
   }
 }
@@ -223,4 +311,5 @@ module.exports = {
   listEventRegistrations,
   doorCheckIn,
   downloadCertificate,
+  verifyCertificate,
 };

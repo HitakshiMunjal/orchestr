@@ -71,20 +71,20 @@ export default function MyTickets() {
       const res = await api.get(`/registrations/${ticket._id}/certificate`, {
         responseType: "blob",
       });
-      // Trigger file download in browser
-      const blob = new Blob([res.data], { type: "text/plain;charset=utf-8" });
+      // Trigger PDF file download in browser
+      const blob = new Blob([res.data], { type: "application/pdf" });
       const url = window.URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
       link.setAttribute(
         "download",
-        `Certificate-${ticket.eventId?.title?.replace(/\s+/g, "_") || "Event"}.txt`
+        `Certificate-${ticket.eventId?.title?.replace(/[^a-zA-Z0-9_-]+/g, "_") || "Event"}.pdf`
       );
       document.body.appendChild(link);
       link.click();
       link.remove();
       window.URL.revokeObjectURL(url);
-      toast.success("Attendance certificate downloaded successfully!");
+      toast.success("PDF attendance certificate downloaded!");
     } catch (err) {
       toast.error(errMsg(err));
     } finally {
@@ -204,7 +204,7 @@ export default function MyTickets() {
                       className="btn btn-success btn-sm w-full"
                     >
                       {downloadingId === t._id ? <Spinner /> : <Download className="h-3.5 w-3.5" />}
-                      Stream Certificate
+                      Download Certificate
                     </button>
                   )}
 
