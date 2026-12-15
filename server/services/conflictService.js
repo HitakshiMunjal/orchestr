@@ -150,6 +150,7 @@ async function checkResourceConflicts({
     .session(session);
 
   if (conflictingVenueBooking) {
+    const isConfirmed = conflictingVenueBooking.status === "APPROVED_OPEN";
     const statusText = STATUS_LABELS[conflictingVenueBooking.status] || "reserved";
     const venueName = conflictingVenueBooking.venueId?.name || "this venue";
     const nextStart = fmtSlotTime(conflictingVenueBooking.bufferEndTime);
@@ -159,7 +160,9 @@ async function checkResourceConflicts({
       booking: conflictingVenueBooking,
       conflictingBookingId: conflictingVenueBooking._id,
       bufferEndTime: conflictingVenueBooking.bufferEndTime,
-      message: `${venueName} is already ${statusText} for "${conflictingVenueBooking.title}" (${conflictingVenueBooking.clubName}) until ${nextStart} (including ${bufMins}m turnaround buffer).`,
+      message: isConfirmed
+        ? `${venueName} is already confirmed for "${conflictingVenueBooking.title}" (${conflictingVenueBooking.clubName}) until ${nextStart} (including ${bufMins}m turnaround gap).`
+        : `${venueName} is provisionally held for "${conflictingVenueBooking.title}" (${conflictingVenueBooking.clubName}, ${statusText}) until ${nextStart} — if rejected, this slot will reopen.`,
     };
   }
 

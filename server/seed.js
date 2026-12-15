@@ -30,16 +30,33 @@ const USERS = [
   { key: "student3", name: "Diya Patel", email: "student3@orchestr.edu", role: "student", department: "ME" },
 ];
 
+const LEGACY_PLACEHOLDER_VENUES = [
+  "Seminar Hall A",
+  "Seminar Hall B",
+  "Innovation Lab",
+];
+
 const RESOURCES = [
-  { name: "Explore Stars", type: "venue", building: "Auditorium Block", capacity: 300, incharge: "incharge" },
-  { name: "Seminar Hall A", type: "venue", building: "Academic Block 1", capacity: 120, incharge: "incharge" },
-  { name: "Seminar Hall B", type: "venue", building: "Academic Block 2", capacity: 80, incharge: "incharge" },
-  { name: "Innovation Lab", type: "venue", building: "Tech Block", capacity: 60, incharge: "labIncharge" },
-  { name: "Turing Computer Lab", type: "venue", building: "Tech Block", capacity: 45, incharge: "labIncharge" },
+  // Chitkara University Punjab — Outdoor Grounds & Sports
+  { name: "Alpha Ground", type: "venue", building: "Main Campus Lawn", capacity: 1000, incharge: "incharge" },
+  { name: "Beta Ground", type: "venue", building: "South Campus Lawn", capacity: 800, incharge: "incharge" },
+  { name: "Sportorium", type: "venue", building: "Indoor Sports Complex", capacity: 400, incharge: "incharge" },
+  // Auditoriums & Major Halls
+  { name: "Exploretorium", type: "venue", building: "Explore Hub", capacity: 500, incharge: "incharge" },
+  { name: "Explore Stars", type: "venue", building: "Explore Hub", capacity: 300, incharge: "incharge" },
+  { name: "Turing Block — Seminar Hall", type: "venue", building: "Turing Block", capacity: 150, incharge: "incharge" },
+  { name: "Babbage Block — Seminar Hall", type: "venue", building: "Babbage Block", capacity: 120, incharge: "incharge" },
+  { name: "Newton Block — Conference Hall", type: "venue", building: "Newton Block", capacity: 100, incharge: "incharge" },
+  { name: "Fleming Block — Seminar Hall", type: "venue", building: "Fleming Block", capacity: 100, incharge: "incharge" },
+  // Studios & Labs
+  { name: "Picasso Block — Design Studio", type: "venue", building: "Picasso Block", capacity: 80, incharge: "incharge" },
+  { name: "Explore Hub — Innovation Lab", type: "venue", building: "Explore Hub", capacity: 60, incharge: "incharge" },
+  { name: "Turing Computer Lab", type: "venue", building: "Turing Block", capacity: 45, incharge: "incharge" },
+  // Shared Campus AV & Media Equipment
   { name: "4K Laser Projector", type: "equipment", building: "AV Store", capacity: 3, incharge: "incharge" },
   { name: "Wireless Mic Set", type: "equipment", building: "AV Store", capacity: 6, incharge: "incharge" },
   { name: "PA Sound System", type: "equipment", building: "AV Store", capacity: 2, incharge: "incharge" },
-  { name: "DSLR Camera Kit", type: "equipment", building: "Media Room", capacity: 2, incharge: "labIncharge" },
+  { name: "DSLR Camera Kit", type: "equipment", building: "Media Room", capacity: 2, incharge: "incharge" },
   { name: "LED Video Wall", type: "equipment", building: "AV Store", capacity: 1, incharge: "incharge" },
 ];
 
@@ -51,9 +68,10 @@ async function seed() {
   if (RESET) {
     await EventBooking.deleteMany({});
     await Registration.deleteMany({});
+    await Resource.deleteMany({ name: { $in: LEGACY_PLACEHOLDER_VENUES } });
     // AuditLog model blocks deletes via middleware; bypass at the driver level for a dev reset
     await AuditLog.collection.deleteMany({});
-    console.log("Reset: cleared bookings, registrations and audit logs");
+    console.log("Reset: cleared bookings, registrations, legacy venues and audit logs");
   }
 
   const passwordHash = await bcrypt.hash(DEMO_PASSWORD, 10);
@@ -83,7 +101,13 @@ async function seed() {
       { upsert: true, new: true, setDefaultsOnInsert: true }
     );
   }
-  console.log(`Upserted ${RESOURCES.length} resources (venues + equipment)`);
+  // Hide old placeholder venue names from active bookings while preserving historical booking refs
+  await Resource.updateMany(
+    { name: { $in: LEGACY_PLACEHOLDER_VENUES } },
+    { $set: { isActive: false } }
+  );
+
+  console.log(`Upserted ${RESOURCES.length} resources (Chitkara Punjab venues + equipment)`);
 
   // One pre-approved, tiny-capacity event so the waitlist flow can be tested immediately
   if ((await EventBooking.countDocuments()) === 0) {
@@ -99,7 +123,7 @@ async function seed() {
       description:
         "Pre-approved demo event with only 2 seats so you can watch the FIFO waitlist kick in with 3 students.",
       organizerId: users.organizer._id,
-      venueId: resources["Seminar Hall B"]._id,
+      venueId: resources["Turing Block — Seminar Hall"]._id,
       equipmentIds: [resources["Wireless Mic Set"]._id],
       equipmentRequests: [
         { resourceId: resources["Wireless Mic Set"]._id, quantity: 2 },
@@ -121,7 +145,7 @@ async function seed() {
         remarks: "Approved — registrations open",
       },
     });
-    console.log("Created demo APPROVED_OPEN event (2 seats) at Seminar Hall B");
+    console.log("Created demo APPROVED_OPEN event (2 seats) at Turing Block — Seminar Hall");
   }
 
   console.log("\nDemo accounts (password: password123)");
