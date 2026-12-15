@@ -1,8 +1,11 @@
 const dns = require("dns");
-try {
-  dns.setServers(["8.8.8.8", "8.8.4.4"]);
-} catch {
-  // Ignore on restricted DNS environments
+// Override local ISP DNS for Atlas SRV lookups in local dev only; Vercel's cloud DNS resolves SRV natively
+if (!process.env.VERCEL) {
+  try {
+    dns.setServers(["8.8.8.8", "8.8.4.4"]);
+  } catch {
+    // Ignore on restricted DNS environments
+  }
 }
 const mongoose = require("mongoose");
 const { detectTransactionSupport } = require("./transactions");
@@ -38,4 +41,4 @@ async function connectDB() {
   return connectPromise;
 }
 
-module.exports = connectDB;
+module.exports = { connectDB };

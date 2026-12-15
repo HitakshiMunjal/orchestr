@@ -27,7 +27,12 @@ api.interceptors.response.use(
 );
 
 export function errMsg(err) {
-  return err?.response?.data?.error || err?.message || "Something went wrong";
+  const apiErr = err?.response?.data?.error;
+  if (typeof apiErr === "string" && apiErr.trim()) return apiErr;
+  if (apiErr && typeof apiErr === "object" && typeof apiErr.message === "string") {
+    return apiErr.message;
+  }
+  return err?.message || "Something went wrong";
 }
 
 export default api;

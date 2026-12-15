@@ -1,9 +1,19 @@
 require("dotenv").config();
 const express = require("express");
 const cors = require("cors");
-const connectDB = require("./config/db");
-const apiRoutes = require("./routes/apiRoutes");
-const { errorHandler } = require("./middleware/errorMiddleware");
+const dbMod = require("./config/db");
+const connectDB =
+  typeof dbMod === "function" ? dbMod : dbMod.connectDB || dbMod.default?.connectDB || dbMod.default;
+const apiRoutesMod = require("./routes/apiRoutes");
+const apiRoutes =
+  typeof apiRoutesMod === "function"
+    ? apiRoutesMod
+    : apiRoutesMod.apiRoutes || apiRoutesMod.default?.apiRoutes || apiRoutesMod.default;
+const errMod = require("./middleware/errorMiddleware");
+const errorHandler =
+  typeof errMod === "function"
+    ? errMod
+    : errMod.errorHandler || errMod.default?.errorHandler || errMod.default;
 
 const app = express();
 app.use(cors());

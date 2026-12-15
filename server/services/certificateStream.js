@@ -1,4 +1,5 @@
-const PDFDocument = require("pdfkit");
+const pdfkitMod = require("pdfkit");
+const PDFDocument = typeof pdfkitMod === "function" ? pdfkitMod : pdfkitMod.default;
 const crypto = require("crypto");
 
 function generateCertificateHash(registrationId, studentId, eventId) {
