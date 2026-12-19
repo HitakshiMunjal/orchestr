@@ -1,19 +1,37 @@
 require("dotenv").config();
 const express = require("express");
 const cors = require("cors");
+
+function resolveExport(mod, key) {
+  if (typeof mod === "function") return mod;
+  if (mod && typeof mod[key] === "function") return mod[key];
+  if (mod?.default && typeof mod.default === "function") return mod.default;
+  if (mod?.default && typeof mod.default[key] === "function") return mod.default[key];
+  return null;
+}
+
 const dbMod = require("./config/db");
-const connectDB =
-  typeof dbMod === "function" ? dbMod : dbMod.connectDB || dbMod.default?.connectDB || dbMod.default;
+const connectDB = resolveExport(dbMod, "connectDB");
+
 const apiRoutesMod = require("./routes/apiRoutes");
-const apiRoutes =
-  typeof apiRoutesMod === "function"
-    ? apiRoutesMod
-    : apiRoutesMod.apiRoutes || apiRoutesMod.default?.apiRoutes || apiRoutesMod.default;
+const apiRoutes = resolveExport(apiRoutesMod, "apiRoutes");
+
 const errMod = require("./middleware/errorMiddleware");
-const errorHandler =
-  typeof errMod === "function"
-    ? errMod
-    : errMod.errorHandler || errMod.default?.errorHandler || errMod.default;
+const errorHandler = resolveExport(errMod, "errorHandler");
+
+if (!connectDB) {
+  throw new TypeError(`Invalid db export: ${typeof dbMod} (${Object.keys(dbMod || {}).join(",")})`);
+}
+if (!apiRoutes) {
+  throw new TypeError(
+    `Invalid apiRoutes export: ${typeof apiRoutesMod} (${Object.keys(apiRoutesMod || {}).join(",")})`
+  );
+}
+if (!errorHandler) {
+  throw new TypeError(
+    `Invalid errorHandler export: ${typeof errMod} (${Object.keys(errMod || {}).join(",")})`
+  );
+}
 
 const app = express();
 app.use(cors());

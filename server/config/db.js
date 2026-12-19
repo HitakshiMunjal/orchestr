@@ -41,4 +41,5 @@ async function connectDB() {
   return connectPromise;
 }
 
-module.exports = { connectDB };
+connectDB.connectDB = connectDB;
+module.exports = connectDB;

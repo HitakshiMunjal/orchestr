@@ -148,4 +148,5 @@ router.get(
   getOperationalAnalytics
 );
 
-module.exports = { apiRoutes: router };
+router.apiRoutes = router;
+module.exports = router;
